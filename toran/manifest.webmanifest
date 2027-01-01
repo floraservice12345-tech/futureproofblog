@@ -1,0 +1,28 @@
+{
+ "name": "Toran invitations",
+ "short_name": "Toran",
+ "description": "Make animated invitations and send them on WhatsApp",
+ "start_url": "/toran/",
+ "scope": "/toran/",
+ "display": "standalone",
+ "background_color": "#ff9a1f",
+ "theme_color": "#ff9a1f",
+ "icons": [
+  {
+   "src": "/toran/icon-192.png",
+   "sizes": "192x192",
+   "type": "image/png"
+  },
+  {
+   "src": "/toran/icon-512.png",
+   "sizes": "512x512",
+   "type": "image/png"
+  },
+  {
+   "src": "/toran/icon-512.png",
+   "sizes": "512x512",
+   "type": "image/png",
+   "purpose": "maskable"
+  }
+ ]
+}
