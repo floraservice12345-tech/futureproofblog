@@ -45,13 +45,14 @@ const RESERVED = new Set(['card', 'api', 'toran', 'admin', 'index', 'new', 'invi
 
 /* ---------- only known fields, only safe values ---------- */
 const MAP = /^https:\/\/(maps\.app\.goo\.gl|goo\.gl\/maps|maps\.google\.[a-z.]{2,6}|www\.google\.[a-z.]{2,6}\/maps)[\w\-./?=&%+@,:!'()*~]*$/i;
+const LIVE = /^https:\/\/((www\.|m\.)?youtube\.com\/|youtu\.be\/|([a-z0-9-]+\.)?zoom\.us\/|meet\.google\.com\/|(www\.|m\.)?facebook\.com\/|fb\.watch\/|(www\.)?instagram\.com\/)[\w\-./?=&%+@~:]*$/i;
 function clean(i) {
   const d = v => /^20\d\d-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(v || '') ? v : '', t = v => /^([01]\d|2[0-3]):[0-5]\d$/.test(v || '') ? v : '';
   return {
     v: 1, occ: OCCS.has(i.occ) ? i.occ : 'other', th: THEMES.has(i.th) ? i.th : 'dwaar', lang: i.lang === 'hi' ? 'hi' : 'en',
     a: txt(i.a, 60), b: txt(i.b, 60), age: String(i.age ?? '').replace(/\D/g, '').slice(0, 3), pa: txt(i.pa, 200), pb: txt(i.pb, 200), kick: txt(i.kick, 60), bless: txt(i.bless, 120), line: txt(i.line, 500), end: txt(i.end, 160), host: txt(i.host, 160),
-    phone: String(i.phone ?? '').replace(/\D/g, '').slice(0, 13), city: txt(i.city, 60), music: i.music === 0 ? 0 : 1, rsvp: i.rsvp === 0 ? 0 : 1,
-    ev: (Array.isArray(i.ev) ? i.ev : []).slice(0, 10).map(e => ({ k: txt(e?.k, 12).replace(/[^a-z]/g, ''), n: txt(e?.n, 40), d: d(e?.d), t: t(e?.t), v: txt(e?.v, 200), m: MAP.test(e?.m || '') ? e.m.slice(0, 300) : '' }))
+    phone: String(i.phone ?? '').replace(/\D/g, '').slice(0, 13), city: txt(i.city, 60), live: LIVE.test(i.live || '') ? i.live.slice(0, 300) : '', music: i.music === 0 ? 0 : 1, rsvp: i.rsvp === 0 ? 0 : 1,
+    ev: (Array.isArray(i.ev) ? i.ev : []).slice(0, 10).map(e => ({ k: txt(e?.k, 12).replace(/[^a-z]/g, ''), n: txt(e?.n, 40), d: d(e?.d), t: t(e?.t), v: txt(e?.v, 200), x: txt(e?.x, 120).replace(/\n/g, ' '), m: MAP.test(e?.m || '') ? e.m.slice(0, 300) : '' }))
   };
 }
 const jpeg = (v, max) => { const m = /^data:image\/jpeg;base64,([A-Za-z0-9+/=]+)$/.exec(v || ''); if (!m) return null; const b = Buffer.from(m[1], 'base64'); return b.length < max && b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff ? b : null; };
@@ -63,15 +64,17 @@ async function load(s, id) {
 async function wipe(s, id) { await s.delete('inv/' + id); await s.delete('card/' + id); for (const p of ['ph/' + id + '/', 'rs/' + id + '/']) for (const b of (await s.list({ prefix: p })).blobs) await s.delete(b.key); }
 const owns = (r, key) => r && typeof key === 'string' && key.length >= 20 && same(r.key, sha(key));
 const publicView = r => ({ ...r.inv, ph: Array.from({ length: r.ph || 0 }, (_, n) => `/i/${r.id}/p${n}.jpg?v=${r.updated}`) });
-const isDraft = r => !r.pro && r.inv.occ !== 'wish' && (PREMIUM.has(r.inv.th) || r.ph > 0);
+const isDraft = r => !r.pro && r.inv.occ !== 'wish' && (PREMIUM.has(r.inv.th) || r.ph > 0 || !!r.inv.live);
 
 /* ---------- the actions ---------- */
-async function unlockWith(s, code) {                     // code = base64url({i: id, t: time}) . signature
+async function signed(code) {                             // code = base64url(JSON) . signature, made on the private sales page
   const m = /^([\w-]{10,400})\.([\w-]{80,100})$/.exec(String(code || '').trim()); if (!m) return null;
   const k = await webcrypto.subtle.importKey('jwk', PUB, { name: 'ECDSA', namedCurve: 'P-256' }, false, ['verify']);
   if (!await webcrypto.subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, k, Buffer.from(m[2], 'base64url'), Buffer.from(m[1]))) return null;
-  let p; try { p = JSON.parse(Buffer.from(m[1], 'base64url').toString()); } catch { return null; }
-  const r = await load(s, p.i); if (!r) return null; if (!r.pro) { r.pro = { at: Date.now(), via: 'code' }; r.updated = Date.now(); await s.setJSON('inv/' + r.id, r); } return r;
+  try { return JSON.parse(Buffer.from(m[1], 'base64url').toString()); } catch { return null; }
+}
+async function unlockWith(s, code) {                     // {i: id, t: time}
+  const p = await signed(code), r = p && p.i ? await load(s, p.i) : null; if (!r) return null; if (!r.pro) { r.pro = { at: Date.now(), via: 'code' }; r.updated = Date.now(); await s.setJSON('inv/' + r.id, r); } return r;
 }
 const rzp = () => process.env.RAZORPAY_KEY_ID && process.env.RAZORPAY_KEY_SECRET ? { id: process.env.RAZORPAY_KEY_ID, secret: process.env.RAZORPAY_KEY_SECRET } : null;
 const acts = {
@@ -96,6 +99,12 @@ const acts = {
   async replies(b, s) { const r = await load(s, b.id); if (!owns(r, b.key)) return fail('Not found', 404); const L = (await s.list({ prefix: `rs/${r.id}/` })).blobs, o = []; for (let i = 0; i < L.length; i += 25) o.push(...await Promise.all(L.slice(i, i + 25).map(x => s.get(x.key, { type: 'json' })))); return json({ list: o.filter(Boolean).sort((x, y) => y.at - x.at) }); },
   async unlock(b, s) { const r = await unlockWith(s, b.code); return r ? json({ id: r.id, title: [r.inv.a, r.inv.b].filter(Boolean).join(' and '), pro: true }) : fail('This unlock link is not valid', 403); },
   async remove(b, s) { const r = await load(s, b.id); if (!owns(r, b.key)) return fail('Not found', 404); await wipe(s, r.id); return json({ ok: 1 }); },
+  async numbers(b, s) {                                  // {n: 1, t: time}: counts for the owner. No names, no invitation is shown.
+    const p = await signed(b.code); if (!p || p.n !== 1 || Math.abs(Date.now() - p.t) > 2 * 864e5) return fail('This link has expired. Open it again from your sales desk.', 403);
+    const K = (await s.list({ prefix: 'inv/' })).blobs.map(x => x.key).slice(0, 4000), day = t => new Date(t + 19800000).toISOString().slice(0, 10), o = { total: K.length, pro: 0, waiting: 0, days: {}, occ: {}, th: {}, lang: {} }, add = (m, k) => { m[k] = (m[k] || 0) + 1; };
+    for (let i = 0; i < K.length; i += 40) for (const r of await Promise.all(K.slice(i, i + 40).map(k => s.get(k, { type: 'json' })))) { if (!r?.inv) continue; if (r.pro) o.pro++; else if (isDraft(r)) o.waiting++; add(o.days, day(r.made || r.updated)); add(o.occ, r.inv.occ); add(o.th, r.inv.th); add(o.lang, r.inv.lang); }
+    return json(o);
+  },
   async pay() { const z = rzp(); return json({ auto: !!z, price: PRICE }); },
   async order(b, s) {
     const z = rzp(), r = await load(s, b.id); if (!z) return fail('Automatic payment is not set up', 501); if (!owns(r, b.key)) return fail('Not found', 404); if (r.pro) return json({ done: 1 });
@@ -118,17 +127,20 @@ function words(r, to) {
   const title = i.occ === 'wish' ? i.a : `${nm}${k ? (hi ? ' · ' : ': ') + k : ''}`, from = i.host.split('\n')[0];
   return { title, desc: [to && (hi ? `${to}, आप सादर आमंत्रित हैं` : `${to}, you are invited`), i.occ === 'wish' ? from && (hi ? `${from} की ओर से` : `With love from ${from}`) : [dt, i.city].filter(Boolean).join(', '), hi ? 'खोलने के लिए छुएँ' : 'Tap to open'].filter(Boolean).join('. ') };
 }
+/* the "Make your own" line opens the page for the same kind of occasion */
+const PAGES = { wedding: 'wedding', nikah: 'nikah', ring: 'engagement', birthday: 'birthday', griha: 'griha-pravesh', naam: 'naamkaran', godh: 'baby-shower', anniv: 'anniversary', puja: 'puja' };
+const homeFor = i => i.occ === 'wish' ? `${HOME}?o=wish&d=${i.th}&l=${i.lang}&utm_source=invitation#make` : `${HOME}${PAGES[i.occ] ? PAGES[i.occ] + '-invitation/' : ''}?utm_source=invitation`;
 function page(r, url) {
   const to = txt(url.searchParams.get('to'), 60).replace(/\n/g, ' '), w = words(r, to), at = url.origin + '/i/' + r.id, draft = isDraft(r), v = r.updated;
-  const data = JSON.stringify({ inv: publicView(r), o: { id: r.id, api: '/api/toran', pro: !!r.pro, home: HOME, to } }).replace(/</g, '\\u003c').replace(/\u2028|\u2029/g, '');
+  const data = JSON.stringify({ inv: publicView(r), o: { id: r.id, api: '/api/toran', pro: !!r.pro, draft: draft || undefined, home: homeFor(r.inv), to } }).replace(/</g, '\\u003c').replace(/\u2028|\u2029/g, '');
   return `<!DOCTYPE html>
 <html lang="${r.inv.lang}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(w.title)}</title>
 <meta name="robots" content="noindex"><meta name="description" content="${esc(w.desc)}">
 <meta property="og:type" content="website"><meta property="og:url" content="${esc(at)}"><meta property="og:title" content="${esc(w.title)}"><meta property="og:description" content="${esc(w.desc)}">${r.card ? `<meta property="og:image" content="${esc(at)}/card.jpg?v=${v}"><meta property="og:image:type" content="image/jpeg"><meta property="og:image:width" content="1200"><meta property="og:image:height" content="630"><meta name="twitter:card" content="summary_large_image">` : ''}
-<link rel="icon" href="/toran/icon.svg"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Rozha+One&amp;family=Yatra+One&amp;family=Gotu&amp;family=Tiro+Devanagari+Hindi&amp;family=El+Messiri:wght@500;700&amp;family=Baloo+2:wght@500;700;800&amp;family=Kurale&amp;family=Eczar:wght@500;800&amp;family=Mukta:wght@400;600;700&amp;family=Hind:wght@400;600&amp;display=swap"><link rel="stylesheet" href="/toran/toran.css?486803b3">
+<link rel="icon" href="/toran/icon.svg"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Rozha+One&amp;family=Yatra+One&amp;family=Gotu&amp;family=Tiro+Devanagari+Hindi&amp;family=El+Messiri:wght@500;700&amp;family=Baloo+2:wght@500;700;800&amp;family=Kurale&amp;family=Eczar:wght@500;800&amp;family=Mukta:wght@400;600;700&amp;family=Hind:wght@400;600&amp;display=swap"><link rel="stylesheet" href="/toran/toran.css?2d86a694">
 <style>html{background:#2a0a14}body{margin:0;min-height:100vh}.drf{position:sticky;top:0;z-index:20;background:#ffe08a;color:#4c0a1d;font:600 15px/1.35 Mukta,sans-serif;text-align:center;padding:9px 14px}.rep{text-align:center;font:400 13px/1 Mukta,sans-serif;padding:14px}.rep a{color:#d9b6bf}</style></head>
 <body>${draft ? '<p class="drf" style="margin:0">Preview copy. The family is still finishing this invitation.</p>' : ''}<div id="root"></div><p class="rep" style="margin:0"><a href="/toran/terms.html#report">Report a problem with this page</a></p>
-<script type="application/json" id="d">${data}</script><script src="/toran/toran.js?486803b3"></script><script>{const d=JSON.parse(document.getElementById('d').textContent);renderInvite(document.getElementById('root'),d.inv,d.o)}</script></body></html>`;
+<script type="application/json" id="d">${data}</script><script src="/toran/toran.js?2d86a694"></script><script>{const d=JSON.parse(document.getElementById('d').textContent);renderInvite(document.getElementById('root'),d.inv,d.o)}</script></body></html>`;
 }
 const gone = url => new Response(`<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Invitation not found</title><meta name="robots" content="noindex"></head><body style="margin:0;font:18px/1.5 system-ui,sans-serif;background:#ff9a1f;color:#4c0a1d;display:grid;place-content:center;min-height:100vh;text-align:center;padding:24px"><h1 style="margin:0 0 8px">This invitation is not here</h1><p>Please check the link, or ask the family to send it again.</p><p><a style="color:#4c0a1d;font-weight:700" href="${HOME}">Make your own invitation</a></p></body></html>`, { status: 404, headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' } });
 

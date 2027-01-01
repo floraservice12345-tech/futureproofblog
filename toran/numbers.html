@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Toran numbers</title>
+<meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><meta name="theme-color" content="#ff9a1f"><link rel="icon" href="/toran/icon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Rozha+One&family=Mukta:wght@400;600;700&display=swap"><link rel="stylesheet" href="/toran/app.css?2d86a694">
+<style>.nn{display:flex;flex-wrap:wrap;gap:10px 40px;margin:22px 0 34px}.nn b{display:block;font:400 58px/1 'Rozha One',serif;color:var(--pk);font-variant-numeric:tabular-nums}.nn span{font-weight:600}.hb{display:grid;gap:7px;margin:14px 0 36px;padding:0;list-style:none}.hb li{display:grid;grid-template-columns:130px minmax(0,1fr) 44px;gap:10px;align-items:center}.hb i{display:block;height:20px;border-radius:0 6px 6px 0;background:var(--mg);min-width:2px}.hb b{text-align:end;font-variant-numeric:tabular-nums}.pg h2{font-size:28px}</style>
+</head>
+<body>
+<header class="mtop"><div class="wrap"><a class="logo" href="/toran/">Toran</a></div></header>
+<main class="wrap pg"><h1>Your numbers</h1><div id="x"><p>Loading …</p></div></main>
+<script>
+(async () => {
+  const x = document.getElementById('x'), code = location.hash.slice(3), show = t => { const p = document.createElement('p'); p.className = 'nt b'; p.textContent = t; x.replaceChildren(p); };
+  if (!location.hash.startsWith('#n=')) return show('Open this page with the button in your sales desk.');
+  let d; try { const r = await fetch('/api/toran/numbers', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code }) }); d = await r.json(); if (!r.ok) return show(d.error); } catch { return show('Could not reach the server. Please try again.'); }
+  const O = { wedding: 'Wedding', nikah: 'Nikah', ring: 'Engagement', birthday: 'Birthday', griha: 'Griha Pravesh', naam: 'Naamkaran', godh: 'Baby shower', anniv: 'Anniversary', puja: 'Puja', wish: 'Festival wish', other: 'Other' }, cap = s => s[0].toUpperCase() + s.slice(1);
+  const bars = L => { const m = Math.max(1, ...L.map(a => a[1])); return '<ul class="hb">' + L.map(a => `<li><span>${a[0]}</span><i style="width:${Math.round(100 * a[1] / m)}%"></i><b>${a[1]}</b></li>`).join('') + '</ul>'; }, sorted = (m, f) => Object.entries(m).sort((a, b) => b[1] - a[1]).map(([k, v]) => [f(k), v]);
+  const days = Array.from({ length: 14 }, (_, i) => { const t = new Date(Date.now() + 19800000 - i * 864e5), k = t.toISOString().slice(0, 10); return [i ? t.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', weekday: 'short', timeZone: 'UTC' }) : 'Today', d.days[k] || 0]; }), week = days.slice(0, 7).reduce((a, b) => a + b[1], 0);
+  x.innerHTML = `<div class="nn"><div><b>${d.total}</b><span>invitations online</span></div><div><b>${week}</b><span>made in the last 7 days</span></div><div><b>${d.waiting}</b><span>chose Premium, not paid yet</span></div><div><b>${d.pro}</b><span>with Premium</span></div></div>` + (d.total ? `<h2>Made each day</h2>${bars(days)}<h2>Which occasions</h2>${bars(sorted(d.occ, k => O[k] || 'Other'))}<h2>Which designs</h2>${bars(sorted(d.th, cap))}` : '<p class="nt">No invitations yet. Share the Toran link, and they will be counted here.</p>') + '<p>Only counts are shown. Names and details of invitations stay private. An invitation that its maker deletes is not counted.</p>';
+})();
+</script>
+</body>
+</html>
