@@ -209,3 +209,4 @@ input:focus,select:focus,textarea:focus{border-color:var(--pk);outline:0;box-sha
 .tp{display:grid;gap:24px 40px;margin-top:22px}@media(min-width:760px){.tp{grid-template-columns:1fr 1fr}}
 .tp h3{font:400 25px/1.2 'Rozha One',serif;color:#ffca3a;margin-bottom:3px}.tp p{max-width:36em}
 .oth{padding-block:0 64px}.oth .occ{margin-top:18px}.oth .occ a{background:var(--sf);box-shadow:inset 0 0 0 2px var(--ln)}@media(hover:hover){.oth .occ a:hover{background:#ffe3bd}}
+.ln1{border:0;background:none;padding:6px 0;font-weight:700;color:var(--pk);text-decoration:underline;text-underline-offset:3px}
